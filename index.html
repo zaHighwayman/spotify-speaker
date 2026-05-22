@@ -1,0 +1,814 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Spotify Connect Speaker</title>
+    <style>
+        :root {
+            --green: #1DB954;
+            --green-hover: #1ed760;
+            --bg: #121212;
+            --surface: #1a1a1a;
+            --surface2: #252525;
+            --surface3: #2e2e2e;
+            --text: #ffffff;
+            --text-dim: #b3b3b3;
+            --text-faint: #6a6a6a;
+            --red: #e53935;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100dvh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 24px 20px;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        .screen { display: none; width: 100%; max-width: 380px; flex-direction: column; gap: 14px; }
+        .screen.active { display: flex; }
+
+        .wordmark {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 4px;
+        }
+        .wordmark svg { width: 36px; height: 36px; flex-shrink: 0; }
+        .wordmark-text { font-size: 17px; font-weight: 700; letter-spacing: -0.3px; }
+
+        h1 { font-size: 26px; font-weight: 800; letter-spacing: -0.5px; line-height: 1.15; }
+
+        .subtitle {
+            font-size: 14px;
+            color: var(--text-dim);
+            line-height: 1.6;
+        }
+
+        .card {
+            background: var(--surface);
+            border-radius: 12px;
+            padding: 18px;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+        }
+
+        .field { display: flex; flex-direction: column; gap: 6px; }
+
+        .field label {
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--text-faint);
+        }
+
+        .field input {
+            background: var(--surface2);
+            border: 1.5px solid transparent;
+            border-radius: 8px;
+            padding: 11px 14px;
+            color: var(--text);
+            font-size: 15px;
+            font-family: inherit;
+            outline: none;
+            transition: border-color 0.15s;
+            width: 100%;
+        }
+        .field input:focus { border-color: var(--green); }
+        .field input::placeholder { color: var(--text-faint); }
+
+        .hint-box {
+            background: var(--surface2);
+            border-radius: 10px;
+            padding: 14px 16px;
+            font-size: 13px;
+            color: var(--text-dim);
+            line-height: 1.7;
+        }
+        .hint-box a { color: var(--green); text-decoration: none; font-weight: 600; }
+
+        .redirect-uri {
+            font-family: 'SF Mono', 'Fira Code', monospace;
+            font-size: 12px;
+            background: var(--surface3);
+            color: var(--green);
+            padding: 8px 10px;
+            border-radius: 6px;
+            margin-top: 6px;
+            word-break: break-all;
+            user-select: all;
+            cursor: text;
+        }
+
+        .btn {
+            background: var(--green);
+            color: #000;
+            border: none;
+            border-radius: 50px;
+            padding: 15px 28px;
+            font-size: 15px;
+            font-weight: 700;
+            font-family: inherit;
+            letter-spacing: 0.03em;
+            cursor: pointer;
+            transition: background 0.15s, transform 0.1s;
+            text-align: center;
+            -webkit-appearance: none;
+        }
+        .btn:hover { background: var(--green-hover); }
+        .btn:active { transform: scale(0.97); }
+        .btn:disabled { background: var(--surface3); color: var(--text-faint); cursor: not-allowed; transform: none; }
+
+        .btn-ghost {
+            background: transparent;
+            color: var(--text-dim);
+            border: 1.5px solid var(--surface3);
+            border-radius: 50px;
+            padding: 13px 28px;
+            font-size: 14px;
+            font-weight: 600;
+            font-family: inherit;
+            cursor: pointer;
+            transition: border-color 0.15s, color 0.15s;
+            -webkit-appearance: none;
+        }
+        .btn-ghost:hover { border-color: #555; color: var(--text); }
+        .btn-ghost:active { transform: scale(0.97); }
+
+        .error-box {
+            background: #2a1212;
+            border: 1px solid #5a1c1c;
+            border-radius: 10px;
+            padding: 12px 14px;
+            font-size: 13px;
+            color: #f08080;
+            line-height: 1.5;
+            display: none;
+        }
+        .error-box.show { display: block; }
+
+        /* Player screen */
+        .album-wrap {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 1;
+            border-radius: 14px;
+            overflow: hidden;
+            background: var(--surface);
+        }
+        .album-wrap img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: none;
+            transition: opacity 0.3s;
+        }
+        .album-placeholder {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: var(--surface2);
+        }
+        .album-placeholder svg {
+            width: 72px;
+            height: 72px;
+            opacity: 0.3;
+        }
+
+        .track-meta { text-align: center; }
+        .track-name {
+            font-size: 20px;
+            font-weight: 800;
+            letter-spacing: -0.3px;
+            line-height: 1.2;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .track-artist {
+            font-size: 14px;
+            color: var(--text-dim);
+            margin-top: 4px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .status-row {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            font-size: 13px;
+            color: var(--text-faint);
+        }
+        .status-dot {
+            width: 7px; height: 7px;
+            border-radius: 50%;
+            background: var(--text-faint);
+            flex-shrink: 0;
+        }
+        .status-dot.ready { background: var(--green); }
+        .status-dot.playing {
+            background: var(--green);
+            animation: breathe 1.6s ease-in-out infinite;
+        }
+        @keyframes breathe {
+            0%,100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(0.7); opacity: 0.5; }
+        }
+
+        .vol-section { display: flex; flex-direction: column; gap: 8px; }
+        .vol-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 13px;
+            color: var(--text-dim);
+        }
+        .vol-row span:last-child { font-weight: 600; color: var(--text); min-width: 38px; text-align: right; }
+
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 4px;
+            border-radius: 2px;
+            background: var(--surface3);
+            outline: none;
+            cursor: pointer;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 18px; height: 18px;
+            border-radius: 50%;
+            background: var(--text);
+            cursor: pointer;
+            transition: background 0.15s;
+        }
+        input[type="range"]::-webkit-slider-thumb:hover { background: var(--green); }
+
+        .device-badge {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--text-dim);
+            padding: 2px 0;
+        }
+        .device-badge svg { width: 16px; height: 16px; flex-shrink: 0; }
+
+        .wakelock-note {
+            text-align: center;
+            font-size: 11px;
+            color: var(--text-faint);
+            padding: 2px 0;
+        }
+
+        /* Loading screen */
+        .loading-wrap { display: flex; flex-direction: column; align-items: center; gap: 16px; }
+        .spinner {
+            width: 36px; height: 36px;
+            border: 3px solid var(--surface3);
+            border-top-color: var(--green);
+            border-radius: 50%;
+            animation: spin 0.75s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .loading-text { font-size: 14px; color: var(--text-dim); }
+
+        /* Premium notice */
+        .premium-notice {
+            background: #1a1500;
+            border: 1px solid #4a3800;
+            border-radius: 10px;
+            padding: 10px 14px;
+            font-size: 12px;
+            color: #c9a84c;
+            line-height: 1.5;
+        }
+    </style>
+</head>
+<body>
+
+<!-- ── SETUP ── -->
+<div class="screen" id="screen-setup">
+    <div class="wordmark">
+        <svg viewBox="0 0 24 24" fill="#1DB954"><path d="M12 2C6.477 2 2 6.477 2 12s4.477 10 10 10 10-4.477 10-10S17.523 2 12 2zm4.586 14.424a.622.622 0 01-.857.207c-2.348-1.435-5.304-1.76-8.785-.964a.622.622 0 01-.277-1.215c3.809-.87 7.076-.496 9.712 1.115a.622.622 0 01.207.857zm1.223-2.722a.779.779 0 01-1.072.257c-2.687-1.652-6.786-2.13-9.965-1.166a.78.78 0 01-.973-.519.78.78 0 01.519-.972c3.632-1.102 8.147-.568 11.234 1.328a.78.78 0 01.257 1.072zm.105-2.835C14.692 8.95 9.375 8.775 6.297 9.71a.937.937 0 11-.543-1.793c3.572-1.082 9.506-.872 13.254 1.297a.937.937 0 01-.094 1.653z"/></svg>
+        <span class="wordmark-text">Connect Speaker</span>
+    </div>
+
+    <h1>First-time setup</h1>
+    <p class="subtitle">You need to register a free Spotify Developer app to get a Client ID. This takes about 5 minutes and is done once.</p>
+
+    <div class="hint-box">
+        <strong style="color: var(--text);">Step 1</strong> — Go to <a href="https://developer.spotify.com/dashboard" target="_blank">developer.spotify.com/dashboard</a><br>
+        <strong style="color: var(--text);">Step 2</strong> — Create app (any name, any description)<br>
+        <strong style="color: var(--text);">Step 3</strong> — In app settings → "Redirect URIs", add exactly:<br>
+        <div class="redirect-uri" id="redirect-uri-display">Loading...</div>
+        <strong style="color: var(--text);">Step 4</strong> — Copy the Client ID below
+    </div>
+
+    <div class="card">
+        <div class="field">
+            <label>Spotify Client ID</label>
+            <input type="text" id="input-client-id" placeholder="Paste your Client ID here" autocomplete="off" autocapitalize="none" spellcheck="false">
+        </div>
+        <div class="field">
+            <label>Device name (shown in Spotify)</label>
+            <input type="text" id="input-device-name" placeholder="e.g. Samsung Speaker" value="Samsung Speaker">
+        </div>
+    </div>
+
+    <div class="premium-notice">Spotify Premium is required for Connect playback. The free tier does not support third-party Connect devices.</div>
+
+    <button class="btn" id="btn-setup-next">Continue</button>
+    <div class="error-box" id="setup-error"></div>
+</div>
+
+<!-- ── LOGIN ── -->
+<div class="screen" id="screen-login">
+    <div class="wordmark">
+        <svg viewBox="0 0 24 24" fill="#1DB954"><path d="M12 2C6.477 2 2 6.477 2 12s4.477 10 10 10 10-4.477 10-10S17.523 2 12 2zm4.586 14.424a.622.622 0 01-.857.207c-2.348-1.435-5.304-1.76-8.785-.964a.622.622 0 01-.277-1.215c3.809-.87 7.076-.496 9.712 1.115a.622.622 0 01.207.857zm1.223-2.722a.779.779 0 01-1.072.257c-2.687-1.652-6.786-2.13-9.965-1.166a.78.78 0 01-.973-.519.78.78 0 01.519-.972c3.632-1.102 8.147-.568 11.234 1.328a.78.78 0 01.257 1.072zm.105-2.835C14.692 8.95 9.375 8.775 6.297 9.71a.937.937 0 11-.543-1.793c3.572-1.082 9.506-.872 13.254 1.297a.937.937 0 01-.094 1.653z"/></svg>
+        <span class="wordmark-text">Connect Speaker</span>
+    </div>
+
+    <h1>Log in to activate</h1>
+    <p class="subtitle">Authorize with your Spotify Premium account to make this device visible in Spotify Connect.</p>
+
+    <button class="btn" id="btn-login">Log in with Spotify</button>
+    <button class="btn-ghost" id="btn-back-setup">Back to setup</button>
+    <div class="error-box" id="login-error"></div>
+</div>
+
+<!-- ── LOADING ── -->
+<div class="screen" id="screen-loading">
+    <div class="loading-wrap">
+        <div class="spinner"></div>
+        <p class="loading-text" id="loading-msg">Initializing...</p>
+    </div>
+</div>
+
+<!-- ── PLAYER ── -->
+<div class="screen" id="screen-player">
+
+    <div class="device-badge" id="device-badge">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>
+        </svg>
+        <span id="device-name-label">Samsung Speaker</span>
+    </div>
+
+    <div class="album-wrap" id="album-wrap">
+        <div class="album-placeholder" id="album-placeholder">
+            <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.5">
+                <path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>
+            </svg>
+        </div>
+        <img id="album-img" src="" alt="Album art">
+    </div>
+
+    <div class="track-meta">
+        <div class="track-name" id="track-name">Waiting for Spotify...</div>
+        <div class="track-artist" id="track-artist">Select this device in your iPhone Spotify app</div>
+    </div>
+
+    <div class="status-row">
+        <div class="status-dot ready" id="status-dot"></div>
+        <span id="status-text">Ready — open Spotify on your iPhone and switch device</span>
+    </div>
+
+    <div class="card">
+        <div class="vol-section">
+            <div class="vol-row">
+                <span>Local volume</span>
+                <span id="vol-pct">50%</span>
+            </div>
+            <input type="range" id="vol-slider" min="0" max="100" value="50" step="1">
+        </div>
+    </div>
+
+    <div class="wakelock-note" id="wakelock-note">Requesting screen wake lock...</div>
+
+    <button class="btn-ghost" id="btn-disconnect">Disconnect</button>
+</div>
+
+<script>
+(function() {
+
+// ═══════════════════════════════════════════════
+// CONFIG & STATE
+// ═══════════════════════════════════════════════
+
+const SCOPES = [
+    'streaming',
+    'user-read-email',
+    'user-read-private',
+    'user-read-playback-state',
+    'user-modify-playback-state'
+].join(' ');
+
+let player       = null;
+let deviceId     = null;
+let wakeLock     = null;
+let refreshTimer = null;
+
+// ═══════════════════════════════════════════════
+// STORAGE HELPERS
+// ═══════════════════════════════════════════════
+
+const store = {
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch(_) {} },
+    get(k)    { try { return JSON.parse(localStorage.getItem(k)); } catch(_) { return null; } },
+    del(k)    { try { localStorage.removeItem(k); } catch(_) {} }
+};
+
+// ═══════════════════════════════════════════════
+// SCREEN ROUTER
+// ═══════════════════════════════════════════════
+
+function show(id) {
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    const el = document.getElementById('screen-' + id);
+    if (el) el.classList.add('active');
+}
+
+function showError(screen, msg) {
+    const el = document.getElementById(screen + '-error');
+    if (el) { el.textContent = msg; el.classList.add('show'); }
+}
+
+function clearErrors() {
+    document.querySelectorAll('.error-box').forEach(e => e.classList.remove('show'));
+}
+
+function setLoading(msg) {
+    document.getElementById('loading-msg').textContent = msg || 'Loading...';
+    show('loading');
+}
+
+// ═══════════════════════════════════════════════
+// PKCE OAUTH HELPERS
+// ═══════════════════════════════════════════════
+
+function randStr(len) {
+    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+    const buf = crypto.getRandomValues(new Uint8Array(len));
+    return Array.from(buf, b => chars[b % chars.length]).join('');
+}
+
+async function pkce() {
+    const verifier  = randStr(64);
+    const digest    = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+    const challenge = btoa(String.fromCharCode(...new Uint8Array(digest)))
+        .replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'');
+    return { verifier, challenge };
+}
+
+function redirectUri() {
+    return window.location.origin + window.location.pathname;
+}
+
+async function startOAuth() {
+    const { verifier, challenge } = await pkce();
+    store.set('pkce_v', verifier);
+    const p = new URLSearchParams({
+        response_type:          'code',
+        client_id:              store.get('clientId'),
+        scope:                  SCOPES,
+        redirect_uri:           redirectUri(),
+        code_challenge_method:  'S256',
+        code_challenge:         challenge,
+        state:                  randStr(16)
+    });
+    window.location.href = 'https://accounts.spotify.com/authorize?' + p;
+}
+
+async function exchangeCode(code) {
+    const res = await fetch('https://accounts.spotify.com/api/token', {
+        method:  'POST',
+        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+        body:    new URLSearchParams({
+            grant_type:    'authorization_code',
+            code,
+            redirect_uri:  redirectUri(),
+            client_id:     store.get('clientId'),
+            code_verifier: store.get('pkce_v')
+        })
+    });
+    if (!res.ok) {
+        const e = await res.json().catch(() => ({}));
+        throw new Error(e.error_description || 'Token exchange failed');
+    }
+    const d = await res.json();
+    saveTokens(d);
+    store.del('pkce_v');
+    return d.access_token;
+}
+
+async function refreshToken() {
+    const rt = store.get('refresh_token');
+    if (!rt) throw new Error('No refresh token');
+    const res = await fetch('https://accounts.spotify.com/api/token', {
+        method:  'POST',
+        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+        body:    new URLSearchParams({
+            grant_type:    'refresh_token',
+            refresh_token: rt,
+            client_id:     store.get('clientId')
+        })
+    });
+    if (!res.ok) throw new Error('Refresh failed');
+    const d = await res.json();
+    saveTokens(d);
+    scheduleRefresh(d.expires_in);
+    return d.access_token;
+}
+
+function saveTokens(d) {
+    store.set('access_token',  d.access_token);
+    if (d.refresh_token) store.set('refresh_token', d.refresh_token);
+    store.set('token_expiry', Date.now() + (d.expires_in - 60) * 1000);
+}
+
+function scheduleRefresh(expiresIn) {
+    clearTimeout(refreshTimer);
+    const delay = Math.max((expiresIn - 90) * 1000, 5000);
+    refreshTimer = setTimeout(async () => {
+        try { await refreshToken(); } catch(e) { console.error('Token refresh error:', e); }
+    }, delay);
+}
+
+async function validToken() {
+    const expiry = store.get('token_expiry');
+    const token  = store.get('access_token');
+    if (token && expiry && Date.now() < expiry) return token;
+    return refreshToken();
+}
+
+// ═══════════════════════════════════════════════
+// WAKE LOCK
+// ═══════════════════════════════════════════════
+
+async function grabWakeLock() {
+    const note = document.getElementById('wakelock-note');
+    try {
+        if ('wakeLock' in navigator) {
+            wakeLock = await navigator.wakeLock.request('screen');
+            wakeLock.addEventListener('release', () => {
+                note.textContent = 'Screen lock released — tap screen to re-lock';
+            });
+            note.textContent = 'Screen will stay on (wake lock active)';
+        } else {
+            note.textContent = 'Wake lock not supported — keep screen on manually';
+        }
+    } catch(e) {
+        note.textContent = 'Could not lock screen — keep it on manually';
+    }
+}
+
+document.addEventListener('visibilitychange', async () => {
+    if (wakeLock && document.visibilityState === 'visible') {
+        try { wakeLock = await navigator.wakeLock.request('screen'); } catch(_) {}
+    }
+});
+
+// ═══════════════════════════════════════════════
+// SPOTIFY WEB PLAYBACK SDK
+// ═══════════════════════════════════════════════
+
+function loadSDK() {
+    return new Promise(resolve => {
+        if (window.Spotify) { resolve(); return; }
+        window.onSpotifyWebPlaybackSDKReady = resolve;
+        const s = document.createElement('script');
+        s.src = 'https://sdk.scdn.co/spotify-player.js';
+        document.head.appendChild(s);
+    });
+}
+
+function updateStatus(mode, text) {
+    const dot = document.getElementById('status-dot');
+    dot.className = 'status-dot ' + mode;
+    document.getElementById('status-text').textContent = text;
+}
+
+async function initPlayer() {
+    await loadSDK();
+    const name = store.get('deviceName') || 'Samsung Speaker';
+
+    player = new Spotify.Player({
+        name,
+        getOAuthToken: async cb => {
+            try { cb(await validToken()); }
+            catch(e) { console.error('OAuth token error:', e); }
+        },
+        volume: 0.5
+    });
+
+    player.addListener('ready', ({ device_id }) => {
+        deviceId = device_id;
+        show('player');
+        document.getElementById('device-name-label').textContent = name;
+        updateStatus('ready', 'Ready — select this device in Spotify on your iPhone');
+        grabWakeLock();
+    });
+
+    player.addListener('not_ready', () => {
+        updateStatus('', 'Disconnected — reconnecting...');
+    });
+
+    player.addListener('player_state_changed', st => {
+        if (!st) {
+            document.getElementById('track-name').textContent   = 'Waiting for Spotify...';
+            document.getElementById('track-artist').textContent = 'Select this device in your iPhone Spotify app';
+            document.getElementById('album-img').style.display  = 'none';
+            document.getElementById('album-placeholder').style.display = 'flex';
+            updateStatus('ready', 'Ready — open Spotify and switch device to ' + name);
+            return;
+        }
+
+        const track = st.track_window.current_track;
+        document.getElementById('track-name').textContent   = track.name;
+        document.getElementById('track-artist').textContent = track.artists.map(a => a.name).join(', ');
+
+        const imgs = track.album.images;
+        if (imgs && imgs.length) {
+            const img  = document.getElementById('album-img');
+            img.src    = imgs[0].url;
+            img.style.display = 'block';
+            document.getElementById('album-placeholder').style.display = 'none';
+        }
+
+        updateStatus(st.paused ? 'ready' : 'playing', st.paused ? 'Paused' : 'Playing');
+    });
+
+    player.addListener('authentication_error', () => {
+        store.del('access_token'); store.del('refresh_token'); store.del('token_expiry');
+        show('login');
+    });
+
+    player.addListener('account_error', () => {
+        showError('login', 'Spotify Premium is required. Free accounts cannot use Connect on third-party devices.');
+        show('login');
+    });
+
+    player.addListener('initialization_error', ({ message }) => {
+        showError('login', 'Initialization failed: ' + message + '. Make sure you\'re using Chrome or Edge.');
+        show('login');
+    });
+
+    const ok = await player.connect();
+    if (!ok) throw new Error('Player connection refused. Check your Client ID and that this URL is registered as a Redirect URI.');
+}
+
+// ═══════════════════════════════════════════════
+// VOLUME CONTROL
+// ═══════════════════════════════════════════════
+
+let volTimeout = null;
+document.getElementById('vol-slider').addEventListener('input', e => {
+    const pct = parseInt(e.target.value);
+    document.getElementById('vol-pct').textContent = pct + '%';
+    clearTimeout(volTimeout);
+    volTimeout = setTimeout(() => {
+        if (player) player.setVolume(pct / 100);
+    }, 80);
+});
+
+// ═══════════════════════════════════════════════
+// BUTTON HANDLERS
+// ═══════════════════════════════════════════════
+
+document.getElementById('btn-setup-next').addEventListener('click', () => {
+    clearErrors();
+    const clientId  = document.getElementById('input-client-id').value.trim();
+    const devName   = document.getElementById('input-device-name').value.trim() || 'Samsung Speaker';
+
+    if (!clientId || clientId.length < 20) {
+        showError('setup', 'Please enter a valid Client ID (should be around 32 characters).');
+        return;
+    }
+
+    store.set('clientId',    clientId);
+    store.set('deviceName',  devName);
+
+    // If already have a valid session, go straight to player
+    const token  = store.get('access_token');
+    const expiry = store.get('token_expiry');
+    if (token && expiry && Date.now() < expiry) {
+        bootPlayer();
+    } else if (store.get('refresh_token')) {
+        bootPlayer();
+    } else {
+        show('login');
+    }
+});
+
+document.getElementById('btn-login').addEventListener('click', () => {
+    clearErrors();
+    if (!store.get('clientId')) { show('setup'); return; }
+    startOAuth();
+});
+
+document.getElementById('btn-back-setup').addEventListener('click', () => { show('setup'); });
+
+document.getElementById('btn-disconnect').addEventListener('click', () => {
+    if (player) { player.disconnect(); player = null; }
+    if (wakeLock) { wakeLock.release(); wakeLock = null; }
+    clearTimeout(refreshTimer);
+    store.del('access_token'); store.del('refresh_token'); store.del('token_expiry');
+    show('login');
+});
+
+// ═══════════════════════════════════════════════
+// BOOT
+// ═══════════════════════════════════════════════
+
+async function bootPlayer() {
+    setLoading('Connecting to Spotify...');
+    try {
+        await initPlayer();
+        const expiry = store.get('token_expiry');
+        if (expiry) scheduleRefresh(Math.floor((expiry - Date.now()) / 1000));
+    } catch(e) {
+        console.error(e);
+        showError('login', e.message);
+        show(store.get('clientId') ? 'login' : 'setup');
+    }
+}
+
+async function boot() {
+    // Show current page URL as redirect URI
+    const uriEl = document.getElementById('redirect-uri-display');
+    uriEl.textContent = redirectUri();
+
+    // Pre-fill saved values
+    const savedId   = store.get('clientId');
+    const savedName = store.get('deviceName');
+    if (savedId)   document.getElementById('input-client-id').value    = savedId;
+    if (savedName) document.getElementById('input-device-name').value  = savedName;
+
+    const params = new URLSearchParams(window.location.search);
+    const code   = params.get('code');
+    const err    = params.get('error');
+
+    // Clean the URL after OAuth redirect
+    if (code || err) window.history.replaceState({}, '', window.location.pathname);
+
+    if (err) {
+        showError('login', 'Spotify denied the request: ' + err);
+        show(store.get('clientId') ? 'login' : 'setup');
+        return;
+    }
+
+    if (code) {
+        setLoading('Exchanging authorization code...');
+        try {
+            await exchangeCode(code);
+            await bootPlayer();
+        } catch(e) {
+            console.error(e);
+            showError('login', 'Authorization error: ' + e.message);
+            show(store.get('clientId') ? 'login' : 'setup');
+        }
+        return;
+    }
+
+    // Already configured — try to resume
+    if (store.get('clientId')) {
+        const hasToken   = store.get('access_token');
+        const expiry     = store.get('token_expiry');
+        const hasRefresh = store.get('refresh_token');
+
+        if ((hasToken && expiry && Date.now() < expiry) || hasRefresh) {
+            await bootPlayer();
+            return;
+        }
+
+        show('login');
+    } else {
+        show('setup');
+    }
+}
+
+boot();
+
+})();
+</script>
+</body>
+</html>
