@@ -2,7 +2,9 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="theme-color" content="#000000">
+    <meta name="color-scheme" content="dark">
     <title>Spotify Connect Speaker</title>
     <style>
         :root {
@@ -16,6 +18,9 @@
             --text-dim: #b3b3b3;
             --text-faint: #6a6a6a;
             --red: #e53935;
+            /* Ink used on the blackout screen. Lower this toward #000 for less
+               light; #000 makes the blackout screen show nothing at all. */
+            --blackout-ink: #0f0f0f;
         }
 
         * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -165,17 +170,24 @@
             border-radius: 14px;
             overflow: hidden;
             background: var(--surface);
+            /* Isolate art swaps from the rest of the page's layout/paint work. */
+            contain: paint;
         }
+        /* Art and placeholder are both absolutely positioned and cross-faded with
+           opacity only — toggling `display` on every state event forced a reflow. */
         .album-wrap img {
+            position: absolute;
+            inset: 0;
             width: 100%;
             height: 100%;
             object-fit: cover;
-            display: none;
-            transition: opacity 0.3s;
+            opacity: 0;
+            transition: opacity 0.3s ease;
         }
+        .album-wrap img.loaded { opacity: 1; }
         .album-placeholder {
-            width: 100%;
-            height: 100%;
+            position: absolute;
+            inset: 0;
             display: flex;
             align-items: center;
             justify-content: center;
@@ -221,6 +233,7 @@
             flex-shrink: 0;
         }
         .status-dot.ready { background: var(--green); }
+        .status-dot.error { background: var(--red); }
         .status-dot.playing {
             background: var(--green);
             animation: breathe 1.6s ease-in-out infinite;
@@ -279,6 +292,91 @@
             padding: 2px 0;
         }
 
+        .audio-note {
+            display: none;
+            text-align: center;
+            font-size: 12px;
+            font-weight: 600;
+            color: #c9a84c;
+            background: #1a1500;
+            border: 1px solid #4a3800;
+            border-radius: 10px;
+            padding: 10px 14px;
+            line-height: 1.5;
+        }
+        .audio-note.show { display: block; }
+
+        /* Toggle row (keep screen on, auto-blackout delay) */
+        .opt-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            font-size: 13px;
+            color: var(--text-dim);
+        }
+        .opt-row select {
+            background: var(--surface2);
+            border: 1.5px solid transparent;
+            border-radius: 8px;
+            padding: 7px 10px;
+            color: var(--text);
+            font-size: 13px;
+            font-family: inherit;
+            outline: none;
+        }
+        .opt-row select:focus { border-color: var(--green); }
+
+        .switch { position: relative; width: 42px; height: 24px; flex-shrink: 0; }
+        .switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+        .switch .track {
+            position: absolute; inset: 0;
+            background: var(--surface3);
+            border-radius: 50px;
+            transition: background 0.15s;
+            cursor: pointer;
+        }
+        .switch .track::before {
+            content: '';
+            position: absolute;
+            width: 18px; height: 18px;
+            left: 3px; top: 3px;
+            background: var(--text);
+            border-radius: 50%;
+            transition: transform 0.15s;
+        }
+        .switch input:checked + .track { background: var(--green); }
+        .switch input:checked + .track::before { transform: translateX(18px); background: #000; }
+
+        /* ── Blackout overlay ──
+           On this phone's LCD the backlight stays on regardless of pixel colour,
+           so this cuts emitted light by the panel's contrast ratio rather than
+           eliminating it. Fullscreen also removes the browser and system bars,
+           which are a meaningful share of the lit area. */
+        .blackout {
+            position: fixed;
+            inset: 0;
+            background: #000;
+            z-index: 9999;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+            cursor: pointer;
+        }
+        .blackout[hidden] { display: none; }
+        /* Kills the scrollbar gutter so the overlay covers edge to edge, and stops
+           stray swipes scrolling the UI underneath. */
+        body.blacked { overflow: hidden; }
+        .blackout-info {
+            font-size: 13px;
+            line-height: 1.6;
+            text-align: center;
+            max-width: 80%;
+            color: var(--blackout-ink);
+            /* Nothing here animates on its own — a static, unlit screen is the point. */
+        }
+
         /* Loading screen */
         .loading-wrap { display: flex; flex-direction: column; align-items: center; gap: 16px; }
         .spinner {
@@ -301,6 +399,14 @@
             color: #c9a84c;
             line-height: 1.5;
         }
+
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                animation-duration: 0.01ms !important;
+                animation-iteration-count: 1 !important;
+                transition-duration: 0.01ms !important;
+            }
+        }
     </style>
 </head>
 <body>
@@ -316,7 +422,7 @@
     <p class="subtitle">You need to register a free Spotify Developer app to get a Client ID. This takes about 5 minutes and is done once.</p>
 
     <div class="hint-box">
-        <strong style="color: var(--text);">Step 1</strong> — Go to <a href="https://developer.spotify.com/dashboard" target="_blank">developer.spotify.com/dashboard</a><br>
+        <strong style="color: var(--text);">Step 1</strong> — Go to <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener noreferrer">developer.spotify.com/dashboard</a><br>
         <strong style="color: var(--text);">Step 2</strong> — Create app (any name, any description)<br>
         <strong style="color: var(--text);">Step 3</strong> — In app settings → "Redirect URIs", add exactly:<br>
         <div class="redirect-uri" id="redirect-uri-display">Loading...</div>
@@ -379,7 +485,7 @@
                 <path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>
             </svg>
         </div>
-        <img id="album-img" src="" alt="Album art">
+        <img id="album-img" src="" alt="Album art" decoding="async">
     </div>
 
     <div class="track-meta">
@@ -392,6 +498,8 @@
         <span id="status-text">Ready — open Spotify on your iPhone and switch device</span>
     </div>
 
+    <div class="audio-note" id="audio-note">Tap anywhere on this screen once to enable audio output.</div>
+
     <div class="card">
         <div class="vol-section">
             <div class="vol-row">
@@ -400,11 +508,36 @@
             </div>
             <input type="range" id="vol-slider" min="0" max="100" value="50" step="1">
         </div>
+
+        <div class="opt-row">
+            <span>Keep screen on</span>
+            <label class="switch">
+                <input type="checkbox" id="opt-keep-awake">
+                <span class="track"></span>
+            </label>
+        </div>
+
+        <div class="opt-row">
+            <span>Auto-blackout after</span>
+            <select id="opt-blackout-delay">
+                <option value="0">Off</option>
+                <option value="15000">15 seconds</option>
+                <option value="45000">45 seconds</option>
+                <option value="120000">2 minutes</option>
+            </select>
+        </div>
     </div>
 
-    <div class="wakelock-note" id="wakelock-note">Requesting screen wake lock...</div>
+    <button class="btn-ghost" id="btn-blackout">Blackout screen</button>
+
+    <div class="wakelock-note" id="wakelock-note"></div>
 
     <button class="btn-ghost" id="btn-disconnect">Disconnect</button>
+</div>
+
+<!-- ── BLACKOUT OVERLAY ── -->
+<div class="blackout" id="blackout" hidden>
+    <div class="blackout-info" id="blackout-info"></div>
 </div>
 
 <script>
@@ -422,29 +555,112 @@ const SCOPES = [
     'user-modify-playback-state'
 ].join(' ');
 
+const TOKEN_URL     = 'https://accounts.spotify.com/api/token';
+const SDK_URL       = 'https://sdk.scdn.co/spotify-player.js';
+const SDK_TIMEOUT   = 20000;   // give up loading the SDK after this
+const READY_TIMEOUT = 20000;   // stop blocking the spinner on 'ready' after this
+
 let player       = null;
 let deviceId     = null;
 let wakeLock     = null;
 let refreshTimer = null;
 
+let deviceReady       = false;  // SDK has emitted 'ready' and not 'not_ready' since
+let playerActive      = false;  // a player exists and we want it connected
+let manualDisconnect  = false;  // user pressed Disconnect — do not auto-reconnect
+let booting           = false;  // guards against overlapping bootPlayer() calls
+let audioActivated    = false;
+
+let reconnectTimer    = null;
+let reconnectAttempts = 0;
+let connectInFlight   = false;  // a player.connect() is already pending
+let awaitingFirstReady = false; // connected, still waiting on the first 'ready'
+
+let refreshInFlight   = null;   // single-flight guard for token refresh
+let refreshFailures   = 0;
+
+let blackedOut        = false;
+let idleTimer         = null;
+let mediaActionsBound = false;
+
+const DEFAULT_BLACKOUT_MS = 45000;
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
 // ═══════════════════════════════════════════════
 // STORAGE HELPERS
 // ═══════════════════════════════════════════════
 
+// localStorage reads are synchronous and were happening on hot paths
+// (every getOAuthToken call), so values are memoised in-process.
+const memo = new Map();
+
 const store = {
-    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch(_) {} },
-    get(k)    { try { return JSON.parse(localStorage.getItem(k)); } catch(_) { return null; } },
-    del(k)    { try { localStorage.removeItem(k); } catch(_) {} }
+    set(k, v) {
+        memo.set(k, v);
+        try { localStorage.setItem(k, JSON.stringify(v)); } catch(_) {}
+    },
+    get(k) {
+        if (memo.has(k)) return memo.get(k);
+        let v = null;
+        try { v = JSON.parse(localStorage.getItem(k)); } catch(_) { v = null; }
+        memo.set(k, v);
+        return v;
+    },
+    del(k) {
+        memo.set(k, null);
+        try { localStorage.removeItem(k); } catch(_) {}
+    }
+};
+
+function clearSession() {
+    store.del('access_token');
+    store.del('refresh_token');
+    store.del('token_expiry');
+    clearTimeout(refreshTimer);
+}
+
+// ═══════════════════════════════════════════════
+// CACHED DOM REFERENCES
+// ═══════════════════════════════════════════════
+
+const $ = {
+    screens:      document.querySelectorAll('.screen'),
+    errors:       document.querySelectorAll('.error-box'),
+    redirectUri:  document.getElementById('redirect-uri-display'),
+    inputId:      document.getElementById('input-client-id'),
+    inputName:    document.getElementById('input-device-name'),
+    loadingMsg:   document.getElementById('loading-msg'),
+    deviceLabel:  document.getElementById('device-name-label'),
+    albumWrap:    document.getElementById('album-wrap'),
+    albumImg:     document.getElementById('album-img'),
+    trackName:    document.getElementById('track-name'),
+    trackArtist:  document.getElementById('track-artist'),
+    statusDot:    document.getElementById('status-dot'),
+    statusText:   document.getElementById('status-text'),
+    volSlider:    document.getElementById('vol-slider'),
+    volPct:       document.getElementById('vol-pct'),
+    wakeNote:     document.getElementById('wakelock-note'),
+    audioNote:    document.getElementById('audio-note'),
+    keepAwake:    document.getElementById('opt-keep-awake'),
+    blackDelay:   document.getElementById('opt-blackout-delay'),
+    blackout:     document.getElementById('blackout'),
+    blackoutInfo: document.getElementById('blackout-info')
 };
 
 // ═══════════════════════════════════════════════
 // SCREEN ROUTER
 // ═══════════════════════════════════════════════
 
+let currentScreen = null;
+
 function show(id) {
-    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    if (currentScreen === id) return;
     const el = document.getElementById('screen-' + id);
-    if (el) el.classList.add('active');
+    if (!el) return;
+    $.screens.forEach(s => s.classList.remove('active'));
+    el.classList.add('active');
+    currentScreen = id;
 }
 
 function showError(screen, msg) {
@@ -453,12 +669,24 @@ function showError(screen, msg) {
 }
 
 function clearErrors() {
-    document.querySelectorAll('.error-box').forEach(e => e.classList.remove('show'));
+    $.errors.forEach(e => e.classList.remove('show'));
 }
 
 function setLoading(msg) {
-    document.getElementById('loading-msg').textContent = msg || 'Loading...';
+    $.loadingMsg.textContent = msg || 'Loading...';
     show('loading');
+}
+
+let lastStatusMode = null, lastStatusText = null;
+function updateStatus(mode, text) {
+    if (mode !== lastStatusMode) {
+        $.statusDot.className = 'status-dot ' + mode;
+        lastStatusMode = mode;
+    }
+    if (text !== lastStatusText) {
+        $.statusText.textContent = text;
+        lastStatusText = text;
+    }
 }
 
 // ═══════════════════════════════════════════════
@@ -483,9 +711,24 @@ function redirectUri() {
     return window.location.origin + window.location.pathname;
 }
 
+// Chrome reports file:// as a secure context, but its origin is "null" — the
+// redirect URI can never be registered with Spotify and OAuth can never complete.
+// Returns an explanation when this page can't do Spotify auth, else null.
+function originProblem() {
+    if (window.location.protocol === 'file:') {
+        return 'Open this page from a web server, not a file:// path — Spotify cannot redirect back to a local file. From this folder, run "npx serve" and open the http://localhost URL it prints.';
+    }
+    if (!window.isSecureContext) {
+        return 'This page must be served over HTTPS (or from localhost). Spotify login and playback are blocked on insecure origins.';
+    }
+    return null;
+}
+
 async function startOAuth() {
     const { verifier, challenge } = await pkce();
+    const state = randStr(16);
     store.set('pkce_v', verifier);
+    store.set('oauth_state', state);
     const p = new URLSearchParams({
         response_type:          'code',
         client_id:              store.get('clientId'),
@@ -493,13 +736,16 @@ async function startOAuth() {
         redirect_uri:           redirectUri(),
         code_challenge_method:  'S256',
         code_challenge:         challenge,
-        state:                  randStr(16)
+        state
     });
     window.location.href = 'https://accounts.spotify.com/authorize?' + p;
 }
 
 async function exchangeCode(code) {
-    const res = await fetch('https://accounts.spotify.com/api/token', {
+    const verifier = store.get('pkce_v');
+    if (!verifier) throw new Error('Login session was lost. Please try logging in again.');
+
+    const res = await fetch(TOKEN_URL, {
         method:  'POST',
         headers: {'Content-Type': 'application/x-www-form-urlencoded'},
         body:    new URLSearchParams({
@@ -507,7 +753,7 @@ async function exchangeCode(code) {
             code,
             redirect_uri:  redirectUri(),
             client_id:     store.get('clientId'),
-            code_verifier: store.get('pkce_v')
+            code_verifier: verifier
         })
     });
     if (!res.ok) {
@@ -517,25 +763,55 @@ async function exchangeCode(code) {
     const d = await res.json();
     saveTokens(d);
     store.del('pkce_v');
+    store.del('oauth_state');
+    scheduleRefresh();
     return d.access_token;
 }
 
-async function refreshToken() {
+// Spotify's PKCE flow ROTATES the refresh token on every use: two refreshes in
+// flight at once means the loser gets invalid_grant and the whole session dies.
+// The SDK calls getOAuthToken from several places, so refreshes are single-flight.
+function refreshToken() {
+    if (refreshInFlight) return refreshInFlight;
+    refreshInFlight = doRefresh().finally(() => { refreshInFlight = null; });
+    return refreshInFlight;
+}
+
+async function doRefresh() {
     const rt = store.get('refresh_token');
     if (!rt) throw new Error('No refresh token');
-    const res = await fetch('https://accounts.spotify.com/api/token', {
-        method:  'POST',
-        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-        body:    new URLSearchParams({
-            grant_type:    'refresh_token',
-            refresh_token: rt,
-            client_id:     store.get('clientId')
-        })
-    });
-    if (!res.ok) throw new Error('Refresh failed');
+
+    let res;
+    try {
+        res = await fetch(TOKEN_URL, {
+            method:  'POST',
+            headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+            body:    new URLSearchParams({
+                grant_type:    'refresh_token',
+                refresh_token: rt,
+                client_id:     store.get('clientId')
+            })
+        });
+    } catch(_) {
+        // Network blip — the session is still valid, so keep the tokens and retry.
+        throw new Error('Network error while refreshing the Spotify session');
+    }
+
+    if (!res.ok) {
+        const e = await res.json().catch(() => ({}));
+        // Only a hard rejection from Spotify should end the session.
+        if (e.error === 'invalid_grant') {
+            clearSession();
+            showError('login', 'Your session expired. Please log in again.');
+            show('login');
+        }
+        throw new Error(e.error_description || e.error || 'Refresh failed');
+    }
+
     const d = await res.json();
     saveTokens(d);
-    scheduleRefresh(d.expires_in);
+    refreshFailures = 0;
+    scheduleRefresh();
     return d.access_token;
 }
 
@@ -545,12 +821,33 @@ function saveTokens(d) {
     store.set('token_expiry', Date.now() + (d.expires_in - 60) * 1000);
 }
 
-function scheduleRefresh(expiresIn) {
+// Derived from the stored absolute expiry rather than a relative expires_in, so
+// re-arming on boot no longer double-subtracts the safety margin.
+function msUntilRefresh() {
+    const expiry = store.get('token_expiry');
+    if (!expiry) return 5000;
+    return Math.max(expiry - Date.now() - 30000, 5000);
+}
+
+function scheduleRefresh() {
     clearTimeout(refreshTimer);
-    const delay = Math.max((expiresIn - 90) * 1000, 5000);
-    refreshTimer = setTimeout(async () => {
-        try { await refreshToken(); } catch(e) { console.error('Token refresh error:', e); }
-    }, delay);
+    refreshTimer = setTimeout(runScheduledRefresh, msUntilRefresh());
+}
+
+async function runScheduledRefresh() {
+    try {
+        await refreshToken();
+    } catch(e) {
+        console.error('Token refresh error:', e);
+        // A single failure used to kill the refresh chain permanently, because
+        // the timer was only re-armed on success. Back off and keep trying.
+        refreshFailures++;
+        if (store.get('refresh_token')) {
+            const backoff = Math.min(15000 * Math.pow(2, refreshFailures - 1), 300000);
+            clearTimeout(refreshTimer);
+            refreshTimer = setTimeout(runScheduledRefresh, backoff);
+        }
+    }
 }
 
 async function validToken() {
@@ -560,135 +857,597 @@ async function validToken() {
     return refreshToken();
 }
 
+// Background tabs and locked phone screens freeze setTimeout, so the scheduled
+// refresh can be hours late. Revalidate whenever the page comes back to life.
+async function ensureFreshToken() {
+    if (!store.get('refresh_token') && !store.get('access_token')) return;
+    const expiry = store.get('token_expiry');
+    if (!expiry || Date.now() > expiry - 60000) {
+        try { await refreshToken(); } catch(e) { console.error('Wake-up refresh failed:', e); }
+    } else {
+        scheduleRefresh();
+    }
+}
+
 // ═══════════════════════════════════════════════
 // WAKE LOCK
 // ═══════════════════════════════════════════════
 
+function keepAwakeEnabled() {
+    return store.get('keepAwake') === true;
+}
+
+// The wake lock is now opt-in. With a media session registered, Android Chrome
+// keeps audio running with the display off, so forcing the screen to stay lit is
+// no longer needed — and on an LCD a lit screen is exactly the thing we're
+// trying to avoid.
 async function grabWakeLock() {
-    const note = document.getElementById('wakelock-note');
+    if (!keepAwakeEnabled()) { releaseWakeLock(); setWakeNote(); return; }
+    if (!('wakeLock' in navigator)) { setWakeNote(); return; }
+    if (wakeLock && !wakeLock.released) return;
+    if (document.visibilityState !== 'visible') return;
     try {
-        if ('wakeLock' in navigator) {
-            wakeLock = await navigator.wakeLock.request('screen');
-            wakeLock.addEventListener('release', () => {
-                note.textContent = 'Screen lock released — tap screen to re-lock';
-            });
-            note.textContent = 'Screen will stay on (wake lock active)';
-        } else {
-            note.textContent = 'Wake lock not supported — keep screen on manually';
-        }
-    } catch(e) {
-        note.textContent = 'Could not lock screen — keep it on manually';
+        wakeLock = await navigator.wakeLock.request('screen');
+        // Re-attached on every acquisition; the old code only wired this up once,
+        // so re-acquired locks silently lost their release handler.
+        wakeLock.addEventListener('release', () => setWakeNote());
+        setWakeNote();
+    } catch(_) {
+        wakeLock = null;
+        setWakeNote('Could not lock the screen — keep it on manually.');
     }
 }
 
-document.addEventListener('visibilitychange', async () => {
-    if (wakeLock && document.visibilityState === 'visible') {
-        try { wakeLock = await navigator.wakeLock.request('screen'); } catch(_) {}
+function releaseWakeLock() {
+    if (!wakeLock) return;
+    const wl = wakeLock;
+    wakeLock = null;
+    Promise.resolve(wl.release()).catch(() => {});
+}
+
+// Says plainly which mode is active rather than implying the screen is being
+// managed when it isn't.
+function setWakeNote(override) {
+    if (override) { $.wakeNote.textContent = override; return; }
+    if (keepAwakeEnabled()) {
+        $.wakeNote.textContent = ('wakeLock' in navigator)
+            ? (wakeLock && !wakeLock.released
+                ? 'Screen will stay on. Use Blackout to cut the light it gives off.'
+                : 'Trying to keep the screen on — tap the screen if it sleeps.')
+            : 'Wake lock unsupported here — set the screen timeout in Android settings.';
+    } else {
+        $.wakeNote.textContent = 'Screen may sleep; playback should continue. This phone\'s LCD backlight only truly turns off when the screen does.';
     }
+}
+
+// ═══════════════════════════════════════════════
+// MOBILE AUDIO UNLOCK
+// ═══════════════════════════════════════════════
+
+// Mobile browsers (iOS especially) will not let the SDK's <audio> element make
+// sound until it has been touched inside a user gesture. Without this the device
+// shows up in Spotify Connect and then plays silence.
+function activateAudio() {
+    if (audioActivated || !player || typeof player.activateElement !== 'function') return;
+    audioActivated = true;
+    $.audioNote.classList.remove('show');
+    Promise.resolve(player.activateElement()).catch(() => { audioActivated = false; });
+}
+
+['pointerdown', 'touchend', 'keydown'].forEach(evt => {
+    document.addEventListener(evt, activateAudio, { passive: true });
+});
+
+// ═══════════════════════════════════════════════
+// MEDIA SESSION
+// ═══════════════════════════════════════════════
+
+// This is what lets playback survive the screen going off: with a media session
+// registered, Android Chrome treats the tab as foreground media playback instead
+// of an idle background tab. It also gives real lock-screen transport controls.
+const hasMediaSession = 'mediaSession' in navigator;
+
+function bindMediaActions() {
+    if (!hasMediaSession || mediaActionsBound || !player) return;
+    mediaActionsBound = true;
+
+    const actions = {
+        play:          () => player.resume(),
+        pause:         () => player.pause(),
+        previoustrack: () => player.previousTrack(),
+        nexttrack:     () => player.nextTrack(),
+        seekto:        d  => player.seek(Math.round((d.seekTime || 0) * 1000))
+    };
+
+    Object.keys(actions).forEach(name => {
+        // Unsupported actions throw on some Chrome versions.
+        try {
+            navigator.mediaSession.setActionHandler(name, details => {
+                try { Promise.resolve(actions[name](details)).catch(() => {}); } catch(_) {}
+            });
+        } catch(_) {}
+    });
+}
+
+function setMediaMetadata(track) {
+    if (!hasMediaSession || typeof window.MediaMetadata !== 'function') return;
+    try {
+        const images = (track.album && track.album.images) || [];
+        navigator.mediaSession.metadata = new MediaMetadata({
+            title:  track.name || '',
+            artist: (track.artists || []).map(a => a.name).join(', '),
+            album:  (track.album && track.album.name) || '',
+            // Hand Android every size and let it pick.
+            artwork: images.map(i => ({
+                src:   i.url,
+                sizes: (i.width && i.height) ? i.width + 'x' + i.height : '512x512',
+                type:  'image/jpeg'
+            }))
+        });
+    } catch(_) {}
+}
+
+function setMediaPlaybackState(st) {
+    if (!hasMediaSession) return;
+    try { navigator.mediaSession.playbackState = st.paused ? 'paused' : 'playing'; } catch(_) {}
+    try {
+        if (typeof navigator.mediaSession.setPositionState === 'function' && st.duration > 0) {
+            navigator.mediaSession.setPositionState({
+                duration:     st.duration / 1000,
+                position:     Math.min(st.position, st.duration) / 1000,
+                playbackRate: 1
+            });
+        }
+    } catch(_) {}
+}
+
+// ═══════════════════════════════════════════════
+// BLACKOUT MODE
+// ═══════════════════════════════════════════════
+
+function blackoutDelay() {
+    const v = store.get('blackoutDelay');
+    return (typeof v === 'number') ? v : DEFAULT_BLACKOUT_MS;
+}
+
+function enterBlackout(fromGesture) {
+    if (blackedOut || currentScreen !== 'player') return;
+    blackedOut = true;
+    clearTimeout(idleTimer);
+    $.blackoutInfo.textContent = blackoutText();
+    $.blackout.hidden = false;
+    document.body.classList.add('blacked');
+
+    // Fullscreen hides Chrome's URL bar and Android's status/navigation bars,
+    // which stay lit otherwise and are a real share of the panel area.
+    if (fromGesture && !document.fullscreenElement) {
+        const el = document.documentElement;
+        const req = el.requestFullscreen || el.webkitRequestFullscreen;
+        if (req) { try { Promise.resolve(req.call(el)).catch(() => {}); } catch(_) {} }
+    }
+}
+
+function exitBlackout() {
+    if (!blackedOut) return;
+    blackedOut = false;
+    $.blackout.hidden = true;
+    document.body.classList.remove('blacked');
+    // Deliberately stays in fullscreen — leaving it would bring the bright
+    // browser and system bars back on every wake.
+    renderNow();
+    resetIdle();
+}
+
+function blackoutText() {
+    const name   = $.trackName.textContent;
+    const artist = $.trackArtist.textContent;
+    return (name && artist) ? name + ' — ' + artist : (name || '');
+}
+
+function resetIdle() {
+    clearTimeout(idleTimer);
+    const delay = blackoutDelay();
+    if (!delay || blackedOut) return;
+    if (currentScreen !== 'player' || !deviceReady) return;
+    idleTimer = setTimeout(() => enterBlackout(false), delay);
+}
+
+$.blackout.addEventListener('click', exitBlackout);
+
+['pointerdown', 'keydown'].forEach(evt => {
+    document.addEventListener(evt, () => { if (!blackedOut) resetIdle(); }, { passive: true });
 });
 
 // ═══════════════════════════════════════════════
 // SPOTIFY WEB PLAYBACK SDK
 // ═══════════════════════════════════════════════
 
+let sdkPromise = null;
+
 function loadSDK() {
-    return new Promise(resolve => {
+    if (sdkPromise) return sdkPromise;
+    sdkPromise = new Promise((resolve, reject) => {
         if (window.Spotify) { resolve(); return; }
-        window.onSpotifyWebPlaybackSDKReady = resolve;
+
+        let settled = false;
+        const done = fn => (arg) => { if (!settled) { settled = true; clearTimeout(timer); fn(arg); } };
+        const ok   = done(resolve);
+        const fail = done(reject);
+
+        // A blocked/offline CDN previously left this promise pending forever and
+        // the user stared at the spinner indefinitely.
+        const timer = setTimeout(
+            () => fail(new Error('Timed out loading the Spotify player. Check your network connection.')),
+            SDK_TIMEOUT
+        );
+
+        window.onSpotifyWebPlaybackSDKReady = () => ok();
+
         const s = document.createElement('script');
-        s.src = 'https://sdk.scdn.co/spotify-player.js';
+        s.src   = SDK_URL;
+        s.async = true;
+        s.onerror = () => fail(new Error('Could not load the Spotify player script (sdk.scdn.co is unreachable or blocked).'));
         document.head.appendChild(s);
+    }).catch(e => { sdkPromise = null; throw e; });
+    return sdkPromise;
+}
+
+// ═══════════════════════════════════════════════
+// RECONNECTION
+// ═══════════════════════════════════════════════
+
+function scheduleReconnect(immediate) {
+    if (!playerActive || manualDisconnect || !player) return;
+    // A connect() is already pending — piling on another would churn the SDK and
+    // can register the device twice. connect() resolving does not mean the device
+    // is ready, so the initial connect→ready window is held off too; bootPlayer's
+    // ready timeout clears the flag if that first handshake never lands.
+    if (connectInFlight || awaitingFirstReady) return;
+    clearTimeout(reconnectTimer);
+
+    if (!navigator.onLine) {
+        updateStatus('error', 'Offline — waiting for the network');
+        return; // the 'online' handler restarts this
+    }
+
+    const delay = immediate ? 400 : Math.min(2000 * Math.pow(2, reconnectAttempts), 30000);
+    reconnectAttempts++;
+    updateStatus('', reconnectAttempts > 1
+        ? 'Reconnecting to Spotify (attempt ' + reconnectAttempts + ')...'
+        : 'Reconnecting to Spotify...');
+
+    reconnectTimer = setTimeout(async () => {
+        if (!playerActive || manualDisconnect || !player || deviceReady) return;
+        connectInFlight = true;
+        try {
+            await ensureFreshToken();
+            const ok = await player.connect();
+            connectInFlight = false;
+            if (!ok) scheduleReconnect();
+        } catch(e) {
+            connectInFlight = false;
+            console.error('Reconnect failed:', e);
+            scheduleReconnect();
+        }
+    }, delay);
+}
+
+// ═══════════════════════════════════════════════
+// PLAYER STATE RENDERING
+// ═══════════════════════════════════════════════
+
+// player_state_changed fires continuously during playback. The old handler did a
+// full set of DOM lookups + writes on every event; now events are coalesced into
+// one rAF and each field is only touched when its value actually changed.
+let pendingState = null;
+let renderQueued = false;
+let lastTrackKey = null;
+let lastPaused   = null;
+let lastArtUrl   = null;
+
+function onStateChanged(st) {
+    pendingState = st;
+    if (renderQueued) return;
+    renderQueued = true;
+    requestAnimationFrame(renderState);
+}
+
+// Spotify returns album art largest-first (640px). Pick the smallest image that
+// still covers the box at this device's pixel ratio instead of always decoding
+// the 640px original on a phone.
+function pickArt(images) {
+    if (!images || !images.length) return null;
+    const box  = $.albumWrap.clientWidth || 320;
+    const want = Math.min(640, Math.round(box * (window.devicePixelRatio || 1)));
+    const asc  = images.slice().sort((a, b) => (a.width || 0) - (b.width || 0));
+    return (asc.find(i => (i.width || 0) >= want) || asc[asc.length - 1]).url;
+}
+
+// Forces a full repaint. Used when leaving blackout, where the visible DOM was
+// intentionally left stale.
+function renderNow() {
+    lastTrackKey = null;
+    lastPaused   = null;
+    lastArtUrl   = null;
+    renderQueued = false;
+    renderState();
+}
+
+function renderState() {
+    renderQueued = false;
+    const st = pendingState;
+    const name = store.get('deviceName') || 'Samsung Speaker';
+
+    if (!st) {
+        if (lastTrackKey !== null) {
+            lastTrackKey = null;
+            lastArtUrl   = null;
+            $.trackName.textContent   = 'Waiting for Spotify...';
+            $.trackArtist.textContent = 'Select this device in your iPhone Spotify app';
+            $.albumImg.classList.remove('loaded');
+        }
+        lastPaused = null;
+        if (hasMediaSession) {
+            try { navigator.mediaSession.playbackState = 'none'; } catch(_) {}
+        }
+        if (blackedOut) $.blackoutInfo.textContent = blackoutText();
+        else updateStatus('ready', 'Ready — open Spotify and switch device to ' + name);
+        return;
+    }
+
+    const track = st.track_window && st.track_window.current_track;
+    if (track) {
+        // Local files and some podcast episodes have a null id.
+        const key = track.id || track.uri || track.name;
+        if (key !== lastTrackKey) {
+            lastTrackKey = key;
+            $.trackName.textContent   = track.name;
+            $.trackArtist.textContent = (track.artists || []).map(a => a.name).join(', ');
+
+            // Metadata is set even while blacked out — it drives the lock screen.
+            setMediaMetadata(track);
+
+            if (blackedOut) {
+                // Skip the artwork entirely: it's the expensive part (network +
+                // decode) and nothing is visible behind the overlay anyway.
+                $.blackoutInfo.textContent = blackoutText();
+            } else {
+                const url = pickArt(track.album && track.album.images);
+                if (url && url !== lastArtUrl) {
+                    lastArtUrl = url;
+                    $.albumImg.classList.remove('loaded');
+                    $.albumImg.onload  = () => $.albumImg.classList.add('loaded');
+                    $.albumImg.onerror = () => { $.albumImg.classList.remove('loaded'); lastArtUrl = null; };
+                    $.albumImg.src = url;
+                } else if (!url) {
+                    lastArtUrl = null;
+                    $.albumImg.classList.remove('loaded');
+                }
+            }
+        }
+    }
+
+    if (st.paused !== lastPaused) {
+        lastPaused = st.paused;
+        setMediaPlaybackState(st);
+        if (!blackedOut) {
+            updateStatus(st.paused ? 'ready' : 'playing', st.paused ? 'Paused' : 'Playing');
+        }
+    }
+}
+
+// ═══════════════════════════════════════════════
+// PLAYER INIT
+// ═══════════════════════════════════════════════
+
+function getOAuthToken(cb) {
+    (async () => {
+        for (let i = 0; i < 3; i++) {
+            try { cb(await validToken()); return; }
+            catch(e) {
+                console.error('OAuth token error:', e);
+                if (i < 2) await sleep(1500 * (i + 1));
+            }
+        }
+        // Never leave the SDK waiting on a callback that never fires — it would
+        // sit there forever with no token and no error. Hand it an empty token so
+        // it raises authentication_error, which we recover from below.
+        cb('');
+    })();
+}
+
+function readyPromise(ms) {
+    return new Promise(resolve => {
+        if (deviceReady) { resolve(true); return; }
+        let settled = false;
+        const finish = v => { if (!settled) { settled = true; readyWaiters.delete(finish); resolve(v); } };
+        readyWaiters.add(finish);
+        setTimeout(() => finish(false), ms);
     });
 }
-
-function updateStatus(mode, text) {
-    const dot = document.getElementById('status-dot');
-    dot.className = 'status-dot ' + mode;
-    document.getElementById('status-text').textContent = text;
-}
+const readyWaiters = new Set();
 
 async function initPlayer() {
+    setLoading('Loading Spotify player...');
     await loadSDK();
+
+    // Creating a second player left the first one connected, so the account ended
+    // up with two identical devices in Connect fighting over playback.
+    if (player) {
+        try { await player.disconnect(); } catch(_) {}
+        player = null;
+    }
+    clearTimeout(reconnectTimer);
+    deviceReady       = false;
+    manualDisconnect  = false;
+    audioActivated    = false;
+    reconnectAttempts = 0;
+    connectInFlight   = false;
+    awaitingFirstReady = false;
+    lastTrackKey      = null;
+    lastPaused        = null;
+    lastArtUrl        = null;
+
     const name = store.get('deviceName') || 'Samsung Speaker';
+    const saved = store.get('volume');
+    const vol   = (typeof saved === 'number' && saved >= 0 && saved <= 1) ? saved : 0.2;
+
+    $.volSlider.value  = Math.round(vol * 100);
+    $.volPct.textContent = Math.round(vol * 100) + '%';
+    $.deviceLabel.textContent = name;
 
     player = new Spotify.Player({
         name,
-        getOAuthToken: async cb => {
-            try { cb(await validToken()); }
-            catch(e) { console.error('OAuth token error:', e); }
-        },
-        volume: 0.5
+        getOAuthToken,
+        volume: vol,
+        // Lets the SDK wire up OS media controls itself; we also set metadata
+        // explicitly in renderState() since the SDK's own handling is partial.
+        enableMediaSession: true
     });
+    playerActive = true;
 
     player.addListener('ready', ({ device_id }) => {
-        deviceId = device_id;
+        deviceId           = device_id;
+        deviceReady        = true;
+        reconnectAttempts  = 0;
+        awaitingFirstReady = false;
+        clearTimeout(reconnectTimer);
         show('player');
-        document.getElementById('device-name-label').textContent = name;
         updateStatus('ready', 'Ready — select this device in Spotify on your iPhone');
+        bindMediaActions();
         grabWakeLock();
+        setWakeNote();
+        if (!audioActivated) $.audioNote.classList.add('show');
+        resetIdle();
+        readyWaiters.forEach(fn => fn(true));
     });
 
     player.addListener('not_ready', () => {
-        updateStatus('', 'Disconnected — reconnecting...');
+        deviceReady = false;
+        // Previously this only printed "reconnecting..." and then did nothing.
+        scheduleReconnect(true);
     });
 
-    player.addListener('player_state_changed', st => {
-        if (!st) {
-            document.getElementById('track-name').textContent   = 'Waiting for Spotify...';
-            document.getElementById('track-artist').textContent = 'Select this device in your iPhone Spotify app';
-            document.getElementById('album-img').style.display  = 'none';
-            document.getElementById('album-placeholder').style.display = 'flex';
-            updateStatus('ready', 'Ready — open Spotify and switch device to ' + name);
-            return;
+    player.addListener('player_state_changed', onStateChanged);
+
+    player.addListener('authentication_error', async ({ message }) => {
+        console.error('Authentication error:', message);
+        deviceReady = false;
+        // Don't nuke the session on what is usually just a stale access token —
+        // try a refresh first and only fall back to re-login if that really fails.
+        try {
+            await refreshToken();
+            scheduleReconnect(true);
+        } catch(_) {
+            playerActive = false;
+            clearSession();
+            showError('login', 'Spotify rejected the saved session. Please log in again.');
+            show('login');
         }
-
-        const track = st.track_window.current_track;
-        document.getElementById('track-name').textContent   = track.name;
-        document.getElementById('track-artist').textContent = track.artists.map(a => a.name).join(', ');
-
-        const imgs = track.album.images;
-        if (imgs && imgs.length) {
-            const img  = document.getElementById('album-img');
-            img.src    = imgs[0].url;
-            img.style.display = 'block';
-            document.getElementById('album-placeholder').style.display = 'none';
-        }
-
-        updateStatus(st.paused ? 'ready' : 'playing', st.paused ? 'Paused' : 'Playing');
-    });
-
-    player.addListener('authentication_error', () => {
-        store.del('access_token'); store.del('refresh_token'); store.del('token_expiry');
-        show('login');
     });
 
     player.addListener('account_error', () => {
+        playerActive = false;
         showError('login', 'Spotify Premium is required. Free accounts cannot use Connect on third-party devices.');
         show('login');
     });
 
     player.addListener('initialization_error', ({ message }) => {
+        playerActive = false;
         showError('login', 'Initialization failed: ' + message + '. Make sure you\'re using Chrome or Edge.');
         show('login');
     });
 
-    const ok = await player.connect();
-    if (!ok) throw new Error('Player connection refused. Check your Client ID and that this URL is registered as a Redirect URI.');
+    player.addListener('playback_error', ({ message }) => {
+        console.error('Playback error:', message);
+        updateStatus('error', 'Playback error — retrying');
+        scheduleReconnect(true);
+    });
+
+    player.addListener('autoplay_failed', () => {
+        audioActivated = false;
+        $.audioNote.classList.add('show');
+    });
+
+    setLoading('Connecting to Spotify...');
+    connectInFlight = true;
+    let ok;
+    try { ok = await player.connect(); }
+    finally { connectInFlight = false; }
+    if (!ok) throw new Error('Player connection refused. Check your Client ID and that this exact URL is registered as a Redirect URI.');
+    awaitingFirstReady = true;
 }
+
+// ═══════════════════════════════════════════════
+// NETWORK / VISIBILITY RECOVERY
+// ═══════════════════════════════════════════════
+
+window.addEventListener('online', () => {
+    if (!playerActive || manualDisconnect) return;
+    reconnectAttempts = 0;
+    ensureFreshToken();
+    if (!deviceReady) scheduleReconnect(true);
+});
+
+window.addEventListener('offline', () => {
+    if (playerActive) updateStatus('error', 'Offline — waiting for the network');
+});
+
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    ensureFreshToken();
+    if (playerActive && !manualDisconnect) {
+        grabWakeLock();
+        if (!deviceReady) { reconnectAttempts = 0; scheduleReconnect(true); }
+    }
+    // Coming back from a screen-off period: repaint what blackout left stale and
+    // restart the idle countdown.
+    if (blackedOut) $.blackoutInfo.textContent = blackoutText();
+    else resetIdle();
+});
 
 // ═══════════════════════════════════════════════
 // VOLUME CONTROL
 // ═══════════════════════════════════════════════
 
-let volTimeout = null;
-document.getElementById('vol-slider').addEventListener('input', e => {
-    const pct = parseInt(e.target.value);
-    document.getElementById('vol-pct').textContent = pct + '%';
-    clearTimeout(volTimeout);
-    volTimeout = setTimeout(() => {
-        if (player) player.setVolume(pct / 100);
-    }, 80);
+// Volume now applies on the next frame (instead of 80 ms after you stop moving)
+// while the localStorage write stays debounced.
+let volPendingValue = null;
+let volRaf          = 0;
+let volSaveTimer    = null;
+
+$.volSlider.addEventListener('input', e => {
+    volPendingValue = e.target.valueAsNumber / 100;
+
+    if (!volRaf) {
+        volRaf = requestAnimationFrame(() => {
+            volRaf = 0;
+            const v = volPendingValue;
+            $.volPct.textContent = Math.round(v * 100) + '%';
+            if (player) Promise.resolve(player.setVolume(v)).catch(() => {});
+        });
+    }
+
+    clearTimeout(volSaveTimer);
+    volSaveTimer = setTimeout(() => store.set('volume', volPendingValue), 300);
 });
+
+// ═══════════════════════════════════════════════
+// SCREEN OPTIONS
+// ═══════════════════════════════════════════════
+
+$.keepAwake.addEventListener('change', e => {
+    store.set('keepAwake', e.target.checked);
+    if (e.target.checked) grabWakeLock();
+    else { releaseWakeLock(); setWakeNote(); }
+});
+
+$.blackDelay.addEventListener('change', e => {
+    store.set('blackoutDelay', parseInt(e.target.value, 10) || 0);
+    resetIdle();
+});
+
+document.getElementById('btn-blackout').addEventListener('click', () => enterBlackout(true));
 
 // ═══════════════════════════════════════════════
 // BUTTON HANDLERS
@@ -696,23 +1455,22 @@ document.getElementById('vol-slider').addEventListener('input', e => {
 
 document.getElementById('btn-setup-next').addEventListener('click', () => {
     clearErrors();
-    const clientId  = document.getElementById('input-client-id').value.trim();
-    const devName   = document.getElementById('input-device-name').value.trim() || 'Samsung Speaker';
+    const clientId = $.inputId.value.trim();
+    const devName  = $.inputName.value.trim() || 'Samsung Speaker';
 
     if (!clientId || clientId.length < 20) {
         showError('setup', 'Please enter a valid Client ID (should be around 32 characters).');
         return;
     }
+    const problem = originProblem();
+    if (problem) { showError('setup', problem); return; }
 
-    store.set('clientId',    clientId);
-    store.set('deviceName',  devName);
+    store.set('clientId',   clientId);
+    store.set('deviceName', devName);
 
-    // If already have a valid session, go straight to player
     const token  = store.get('access_token');
     const expiry = store.get('token_expiry');
-    if (token && expiry && Date.now() < expiry) {
-        bootPlayer();
-    } else if (store.get('refresh_token')) {
+    if ((token && expiry && Date.now() < expiry) || store.get('refresh_token')) {
         bootPlayer();
     } else {
         show('login');
@@ -722,17 +1480,30 @@ document.getElementById('btn-setup-next').addEventListener('click', () => {
 document.getElementById('btn-login').addEventListener('click', () => {
     clearErrors();
     if (!store.get('clientId')) { show('setup'); return; }
+    const problem = originProblem();
+    if (problem) { showError('login', problem); return; }
     startOAuth();
 });
 
 document.getElementById('btn-back-setup').addEventListener('click', () => { show('setup'); });
 
 document.getElementById('btn-disconnect').addEventListener('click', () => {
-    if (player) { player.disconnect(); player = null; }
-    if (wakeLock) { wakeLock.release(); wakeLock = null; }
+    manualDisconnect = true;
+    playerActive     = false;
+    deviceReady      = false;
+    exitBlackout();
+    clearTimeout(idleTimer);
+    clearTimeout(reconnectTimer);
     clearTimeout(refreshTimer);
-    store.del('access_token'); store.del('refresh_token'); store.del('token_expiry');
+    if (player) { try { player.disconnect(); } catch(_) {} player = null; }
+    releaseWakeLock();
+    clearSession();
     show('login');
+});
+
+// Leave Connect cleanly instead of lingering as a dead device.
+window.addEventListener('pagehide', () => {
+    if (player) { try { player.disconnect(); } catch(_) {} }
 });
 
 // ═══════════════════════════════════════════════
@@ -740,43 +1511,77 @@ document.getElementById('btn-disconnect').addEventListener('click', () => {
 // ═══════════════════════════════════════════════
 
 async function bootPlayer() {
+    if (booting) return;
+    booting = true;
     setLoading('Connecting to Spotify...');
     try {
         await initPlayer();
-        const expiry = store.get('token_expiry');
-        if (expiry) scheduleRefresh(Math.floor((expiry - Date.now()) / 1000));
+        scheduleRefresh();
+
+        // Don't hold the spinner hostage if 'ready' is slow — drop into the player
+        // screen and let the reconnect loop keep working in the background.
+        const ready = await readyPromise(READY_TIMEOUT);
+        if (!ready) {
+            // The first handshake never landed — stop holding off reconnects.
+            awaitingFirstReady = false;
+            show('player');
+            updateStatus('', 'Still connecting to Spotify...');
+            scheduleReconnect(true);
+        }
     } catch(e) {
         console.error(e);
+        playerActive = false;
         showError('login', e.message);
         show(store.get('clientId') ? 'login' : 'setup');
+    } finally {
+        booting = false;
     }
 }
 
 async function boot() {
-    // Show current page URL as redirect URI
-    const uriEl = document.getElementById('redirect-uri-display');
-    uriEl.textContent = redirectUri();
+    $.redirectUri.textContent = redirectUri();
 
-    // Pre-fill saved values
     const savedId   = store.get('clientId');
     const savedName = store.get('deviceName');
-    if (savedId)   document.getElementById('input-client-id').value    = savedId;
-    if (savedName) document.getElementById('input-device-name').value  = savedName;
+    if (savedId)   $.inputId.value   = savedId;
+    if (savedName) $.inputName.value = savedName;
+
+    // Screen options. keepAwake defaults to off: with a media session registered
+    // playback should survive the screen going off, and on this LCD an off screen
+    // is the only state that emits no light.
+    $.keepAwake.checked = keepAwakeEnabled();
+    $.blackDelay.value  = String(blackoutDelay());
+    if (!$.blackDelay.value) $.blackDelay.value = String(DEFAULT_BLACKOUT_MS);
+    setWakeNote();
 
     const params = new URLSearchParams(window.location.search);
     const code   = params.get('code');
     const err    = params.get('error');
+    const state  = params.get('state');
 
-    // Clean the URL after OAuth redirect
     if (code || err) window.history.replaceState({}, '', window.location.pathname);
+
+    const problem = originProblem();
+    if (problem) {
+        showError('setup', problem);
+        show('setup');
+        return;
+    }
 
     if (err) {
         showError('login', 'Spotify denied the request: ' + err);
-        show(store.get('clientId') ? 'login' : 'setup');
+        show(savedId ? 'login' : 'setup');
         return;
     }
 
     if (code) {
+        const expected = store.get('oauth_state');
+        if (expected && state !== expected) {
+            store.del('oauth_state');
+            showError('login', 'Login response did not match this session. Please try again.');
+            show(savedId ? 'login' : 'setup');
+            return;
+        }
         setLoading('Exchanging authorization code...');
         try {
             await exchangeCode(code);
@@ -784,13 +1589,12 @@ async function boot() {
         } catch(e) {
             console.error(e);
             showError('login', 'Authorization error: ' + e.message);
-            show(store.get('clientId') ? 'login' : 'setup');
+            show(savedId ? 'login' : 'setup');
         }
         return;
     }
 
-    // Already configured — try to resume
-    if (store.get('clientId')) {
+    if (savedId) {
         const hasToken   = store.get('access_token');
         const expiry     = store.get('token_expiry');
         const hasRefresh = store.get('refresh_token');
@@ -799,7 +1603,6 @@ async function boot() {
             await bootPlayer();
             return;
         }
-
         show('login');
     } else {
         show('setup');
